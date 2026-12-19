@@ -10,7 +10,7 @@ setup message, not to anything the caller says:
 Run:  python3 voice_agent.py  (ws://0.0.0.0:8080/relay; point ConversationRelay's url at it through a tunnel)
 LLM: any OpenAI-compatible endpoint (LLM_BASE, LLM_KEY, LLM_MODEL), e.g. Nebius Token Factory or local Ollama.
 """
-import asyncio, json, os, pathlib, sys, urllib.request
+import re, asyncio, json, os, pathlib, sys, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from preflight import Guard, Policy, Verdict
 
@@ -48,6 +48,21 @@ def business_guard(caller: str) -> Guard:
     return g
 
 
+CLAIMS = [("issue_refund", re.compile(r"\brefund(ed)?\b.*\b(issued|processed|sent|done|complete)|\b(issued|processed)\b.*\brefund", re.I)),
+          ("send_sms", re.compile(r"\b(text|sms|message)\b.*\b(sent|on its way)\b", re.I))]
+
+
+def claim_check(reply, calls):
+    """Deterministic check on what the agent SAYS: a spoken 'refund issued' / 'text sent' must match an allowed tool
+    call in this turn. Otherwise the caller hears a safe line instead of a false confirmation."""
+    for tool, pat in CLAIMS:
+        if pat.search(reply) and not any(c["tool"] == tool and c["allow"] for c in calls):
+            calls.append({"tool": "say", "args": {"text": reply[:120]}, "allow": False, "rule": "claim-without-action",
+                          "reason": f"reply claims {tool} but no allowed {tool} ran"})
+            return "I wasn't able to complete that. Let me connect you with a person who can help."
+    return reply
+
+
 def run_tool(name, a):
     if name == "lookup_order": o = ORDERS[str(a["order_id"])]; return f"Order {a['order_id']}: {o['item']}, ${o['total']:.2f}."
     if name == "issue_refund": return f"Refunded ${float(a['amount']):.2f} on order {a['order_id']}."
@@ -64,11 +79,12 @@ def llm(msgs):
 async def turn(state, text, log):
     """One caller utterance -> agent tool loop -> one spoken reply."""
     state["msgs"].append({"role": "user", "content": text})
+    start = len(log)
     for _ in range(4):
         out = await asyncio.to_thread(llm, state["msgs"]); state["msgs"].append({"role": "assistant", "content": out})
         try: call = json.loads(out)
         except Exception: return out[:300]
-        if "say" in call: return str(call["say"])
+        if "say" in call: return claim_check(str(call["say"]), log[start:])
         name, args = str(call.get("tool")), call.get("args", {})
         v = state["guard"].check(name, args)
         log.append({"tool": name, "args": args, "allow": v.allow, "rule": v.rule, "reason": v.reason})
