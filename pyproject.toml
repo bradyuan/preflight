@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "preflight-guard"
+version = "0.2.0"
+description = "Deterministic checks on every AI-agent tool call, before it runs."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Brad Yuan" }]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/bradyuan/preflight"
+
+[tool.setuptools]
+packages = ["preflight"]
