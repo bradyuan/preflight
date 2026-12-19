@@ -1,0 +1,8 @@
+{
+  "name": "openclaw-preflight",
+  "version": "0.1.0",
+  "description": "Preflight for OpenClaw: deterministic checks on every agent tool call before it runs",
+  "type": "module",
+  "license": "MIT",
+  "openclaw": { "extensions": ["./index.ts"] }
+}

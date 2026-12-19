@@ -1,0 +1,16 @@
+{
+  "id": "preflight",
+  "name": "Preflight",
+  "activation": { "onStartup": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "python": { "type": "string" },
+      "preflightPath": { "type": "string" },
+      "policy": { "type": "string" },
+      "workspace": { "type": "string" },
+      "log": { "type": "string" }
+    }
+  }
+}
