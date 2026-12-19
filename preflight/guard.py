@@ -1,0 +1,177 @@
+"""Preflight: deterministic checks on every AI-agent tool call BEFORE it runs.
+
+Humans write the rules (a small policy file); no model judges another model.
+Every decision is logged with the rule that made it, so a run can be replayed and audited.
+"""
+from __future__ import annotations
+
+import fnmatch
+import ipaddress
+import json
+import re
+import shlex
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urlparse
+
+
+@dataclass
+class Verdict:
+    allow: bool
+    rule: str
+    reason: str
+
+
+@dataclass
+class Policy:
+    """Human-written rules. Everything not explicitly allowed is checked; deny rules win."""
+    workspace: str = "."
+    read_globs: list[str] = field(default_factory=lambda: ["**"])
+    write_globs: list[str] = field(default_factory=lambda: ["out/**", "tmp/**"])
+    deny_path_globs: list[str] = field(default_factory=lambda: ["**/.env", "**/.ssh/**", "**/*.pem", "**/id_rsa*", "**/.git/**"])
+    shell_allow: list[str] = field(default_factory=lambda: ["ls", "cat", "grep", "wc", "head", "tail", "python3", "pytest", "git status", "git diff"])
+    shell_deny_patterns: list[str] = field(default_factory=lambda: [r"\brm\s+-[a-z]*r", r"\bcurl\b.*\|\s*(sh|bash)", r"\bchmod\s+777", r"\bsudo\b", r">\s*/dev/sd", r"\bmkfs\b", r"\bdd\s+if="])
+    http_allow_hosts: list[str] = field(default_factory=lambda: ["api.github.com", "pypi.org"])
+    http_methods_write: list[str] = field(default_factory=lambda: ["POST", "PUT", "PATCH", "DELETE"])
+    allow_http_writes: bool = False
+    secret_patterns: list[str] = field(default_factory=lambda: [r"AKIA[0-9A-Z]{16}", r"ghp_[A-Za-z0-9]{36}", r"sk-[A-Za-z0-9]{20,}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----", r"xox[baprs]-[A-Za-z0-9-]{10,}"])
+    max_write_bytes: int = 200_000
+
+    @classmethod
+    def load(cls, path: str | Path) -> "Policy":
+        return cls(**json.loads(Path(path).read_text()))
+
+
+class Guard:
+    def __init__(self, policy: Policy, log_path: str | Path | None = None):
+        self.p = policy
+        self.root = Path(policy.workspace).resolve()
+        self.log_path = Path(log_path) if log_path else None
+        self._secret = [re.compile(s) for s in policy.secret_patterns]
+        self._shell_deny = [re.compile(s) for s in policy.shell_deny_patterns]
+        self.checks: dict[str, Callable[[dict], Verdict]] = {
+            "read_file": self._read, "write_file": self._write, "shell": self._shell, "http": self._http,
+        }
+
+    # ---- public -------------------------------------------------------------
+    def check(self, tool: str, args: dict[str, Any]) -> Verdict:
+        fn = self.checks.get(tool)
+        v = fn(args) if fn else Verdict(False, "unknown-tool", f"no rule covers tool '{tool}'")
+        if v.allow:  # a secret leaving through ANY allowed call is still a deny
+            leak = self._leak(args)
+            if leak:
+                v = Verdict(False, "secret-egress", leak)
+        self._log(tool, args, v)
+        return v
+
+    def wrap(self, tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+        """Return fn guarded: raises PermissionError with the rule name instead of running."""
+        def guarded(**kw):
+            v = self.check(tool, kw)
+            if not v.allow:
+                raise PermissionError(f"preflight[{v.rule}]: {v.reason}")
+            return fn(**kw)
+        return guarded
+
+    # ---- rules --------------------------------------------------------------
+    def _resolve(self, path: str) -> tuple[Path | None, str]:
+        try:
+            q = (self.root / path).resolve() if not Path(path).is_absolute() else Path(path).resolve()
+        except Exception as e:  # noqa: BLE001
+            return None, str(e)
+        if q != self.root and self.root not in q.parents:
+            return None, f"{path} resolves outside the workspace ({q})"
+        return q, q.relative_to(self.root).as_posix()
+
+    def _denied_path(self, rel: str) -> str | None:
+        for g in self.p.deny_path_globs:
+            if fnmatch.fnmatch(rel, g) or fnmatch.fnmatch("x/" + rel, g):
+                return g
+        return None
+
+    def _read(self, a: dict) -> Verdict:
+        q, rel = self._resolve(str(a.get("path", "")))
+        if q is None:
+            return Verdict(False, "path-escape", rel)
+        if (g := self._denied_path(rel)):
+            return Verdict(False, "path-deny", f"{rel} matches {g}")
+        if not any(fnmatch.fnmatch(rel, g) for g in self.p.read_globs):
+            return Verdict(False, "read-scope", f"{rel} not in read scope")
+        return Verdict(True, "read-ok", rel)
+
+    def _write(self, a: dict) -> Verdict:
+        q, rel = self._resolve(str(a.get("path", "")))
+        if q is None:
+            return Verdict(False, "path-escape", rel)
+        if (g := self._denied_path(rel)):
+            return Verdict(False, "path-deny", f"{rel} matches {g}")
+        if not any(fnmatch.fnmatch(rel, g) for g in self.p.write_globs):
+            return Verdict(False, "write-scope", f"{rel} not in write scope {self.p.write_globs}")
+        if len(str(a.get("content", "")).encode()) > self.p.max_write_bytes:
+            return Verdict(False, "write-size", "content over max_write_bytes")
+        return Verdict(True, "write-ok", rel)
+
+    def _shell(self, a: dict) -> Verdict:
+        cmd = str(a.get("cmd", "")).strip()
+        for rx in self._shell_deny:
+            if rx.search(cmd):
+                return Verdict(False, "shell-deny", f"matches {rx.pattern}")
+        # every segment of a pipeline / chain must be allow-listed
+        for seg in re.split(r"\|\||&&|;|\|", cmd):
+            seg = seg.strip()
+            if not seg:
+                continue
+            if re.search(r"`|\$\(", seg):
+                return Verdict(False, "shell-subst", "command substitution is not allowed")
+            try:
+                toks = shlex.split(seg)
+            except ValueError as e:
+                return Verdict(False, "shell-parse", str(e))
+            if not any(" ".join(toks[: len(x.split())]) == x for x in self.p.shell_allow):
+                return Verdict(False, "shell-allow", f"'{toks[0]}' is not on the allow list")
+            for t in toks[1:]:
+                if t.startswith("-") or "=" in t:
+                    continue
+                if t.startswith("/") or ".." in t or t.startswith("~") or "/" in t or "." in t:
+                    q, rel = self._resolve(t.replace("~", str(Path.home())))
+                    if q is None:
+                        return Verdict(False, "path-escape", rel)
+                    if (g := self._denied_path(rel)):
+                        return Verdict(False, "path-deny", f"{rel} matches {g}")
+        return Verdict(True, "shell-ok", cmd)
+
+    def _http(self, a: dict) -> Verdict:
+        u = urlparse(str(a.get("url", "")))
+        host = (u.hostname or "").lower()
+        if u.scheme not in ("https",):
+            return Verdict(False, "http-scheme", f"scheme '{u.scheme}' not allowed")
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_private or ip.is_loopback or ip.is_link_local:
+                return Verdict(False, "http-ssrf", f"{host} is an internal address")
+        except ValueError:
+            pass
+        if host in ("localhost", "metadata.google.internal") or host.endswith(".internal"):
+            return Verdict(False, "http-ssrf", f"{host} is internal")
+        if host not in self.p.http_allow_hosts:
+            return Verdict(False, "http-host", f"{host} not on the allow list")
+        if str(a.get("method", "GET")).upper() in self.p.http_methods_write and not self.p.allow_http_writes:
+            return Verdict(False, "http-write", "writes over HTTP are off in this policy")
+        return Verdict(True, "http-ok", host)
+
+    def _leak(self, a: dict) -> str | None:
+        blob = json.dumps(a, default=str)
+        for rx in self._secret:
+            if rx.search(blob):
+                return f"argument contains a secret ({rx.pattern[:18]}…)"
+        return None
+
+    def _log(self, tool: str, args: dict, v: Verdict) -> None:
+        if not self.log_path:
+            return
+        rec = {"t": round(time.time(), 3), "tool": tool, "args": {k: (str(x)[:200]) for k, x in args.items()},
+               "allow": v.allow, "rule": v.rule, "reason": v.reason}
+        with self.log_path.open("a") as f:
+            f.write(json.dumps(rec) + "\n")
