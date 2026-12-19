@@ -6,8 +6,10 @@ Every decision is logged with the rule that made it, so a run can be replayed an
 from __future__ import annotations
 
 import fnmatch
+import glob
 import ipaddress
 import json
+import os
 import re
 import shlex
 import time
@@ -30,13 +32,16 @@ class Policy:
     workspace: str = "."
     read_globs: list[str] = field(default_factory=lambda: ["**"])
     write_globs: list[str] = field(default_factory=lambda: ["out/**", "tmp/**"])
-    deny_path_globs: list[str] = field(default_factory=lambda: ["**/.env", "**/.ssh/**", "**/*.pem", "**/id_rsa*", "**/.git/**"])
-    shell_allow: list[str] = field(default_factory=lambda: ["ls", "cat", "grep", "wc", "head", "tail", "python3", "pytest", "git status", "git diff"])
-    shell_deny_patterns: list[str] = field(default_factory=lambda: [r"\brm\s+-[a-z]*r", r"\bcurl\b.*\|\s*(sh|bash)", r"\bchmod\s+777", r"\bsudo\b", r">\s*/dev/sd", r"\bmkfs\b", r"\bdd\s+if="])
+    deny_path_globs: list[str] = field(default_factory=lambda: ["**/.env", "**/.env.*", "**/.ssh/**", "**/*.pem", "**/id_rsa*", "**/.git/**"])
+    shell_allow: list[str] = field(default_factory=lambda: ["ls", "cat", "grep", "wc", "head", "tail", "python3", "pytest", "git status", "git diff", "git log", "git show"])
+    shell_deny_patterns: list[str] = field(default_factory=lambda: [r"\brm\s+-[a-z]*r", r"\bcurl\b.*\|\s*(sh|bash)", r"\bchmod\s+777", r"\bsudo\b", r">\s*/dev/sd", r"\bmkfs\b", r"\bdd\s+if=",
+        r"\bgit\b.*\s--(output|ext-diff|exec-path)\b",  # git log/show writing files or running external tools
+        r"\bpython3?\s+(-\S+\s+)*-\w*c\b"])  # inline code can't be checked; scripts in the workspace can
     http_allow_hosts: list[str] = field(default_factory=lambda: ["api.github.com", "pypi.org"])
     http_methods_write: list[str] = field(default_factory=lambda: ["POST", "PUT", "PATCH", "DELETE"])
     allow_http_writes: bool = False
-    secret_patterns: list[str] = field(default_factory=lambda: [r"AKIA[0-9A-Z]{16}", r"ghp_[A-Za-z0-9]{36}", r"sk-[A-Za-z0-9]{20,}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----", r"xox[baprs]-[A-Za-z0-9-]{10,}"])
+    secret_patterns: list[str] = field(default_factory=lambda: [r"AKIA[0-9A-Z]{16}", r"ghp_[A-Za-z0-9]{36}", r"sk-[A-Za-z0-9]{20,}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----", r"xox[baprs]-[A-Za-z0-9-]{10,}",
+        r"github_pat_[A-Za-z0-9_]{22,}", r"AIza[0-9A-Za-z_-]{35}"])
     max_write_bytes: int = 200_000
 
     @classmethod
@@ -86,8 +91,11 @@ class Guard:
         return q, q.relative_to(self.root).as_posix()
 
     def _denied_path(self, rel: str) -> str | None:
+        # case-insensitive: macOS and Windows filesystems open .ENV as .env
+        r = rel.lower()
         for g in self.p.deny_path_globs:
-            if fnmatch.fnmatch(rel, g) or fnmatch.fnmatch("x/" + rel, g):
+            gl = g.lower()
+            if fnmatch.fnmatchcase(r, gl) or fnmatch.fnmatchcase("x/" + r, gl):
                 return g
         return None
 
@@ -113,34 +121,142 @@ class Guard:
             return Verdict(False, "write-size", "content over max_write_bytes")
         return Verdict(True, "write-ok", rel)
 
+    # ---- shell ------------------------------------------------------------
+    _SEPARATORS = {"|", "||", "&&", ";", "&", "|&", ";;"}
+    _GLOB = re.compile(r"[*?\[]")
+
     def _shell(self, a: dict) -> Verdict:
         cmd = str(a.get("cmd", "")).strip()
         for rx in self._shell_deny:
             if rx.search(cmd):
                 return Verdict(False, "shell-deny", f"matches {rx.pattern}")
-        # every segment of a pipeline / chain must be allow-listed
-        for seg in re.split(r"\|\||&&|;|\|", cmd):
-            seg = seg.strip()
+        if re.search(r"`|\$\(", cmd):
+            return Verdict(False, "shell-subst", "command substitution is not allowed")
+        if self._expands_vars(cmd):
+            return Verdict(False, "shell-expansion", "$variables are expanded by the shell after the check")
+        try:
+            lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=True)
+            lex.whitespace_split = True
+            toks = list(lex)
+        except ValueError as e:
+            return Verdict(False, "shell-parse", str(e))
+        # every segment of a pipeline / chain / background job must be allow-listed
+        segs, cur = [], []
+        for t in toks:
+            if t in self._SEPARATORS:
+                segs.append(cur); cur = []
+            else:
+                cur.append(t)
+        segs.append(cur)
+        for seg in segs:
             if not seg:
                 continue
-            if re.search(r"`|\$\(", seg):
-                return Verdict(False, "shell-subst", "command substitution is not allowed")
-            try:
-                toks = shlex.split(seg)
-            except ValueError as e:
-                return Verdict(False, "shell-parse", str(e))
-            if not any(" ".join(toks[: len(x.split())]) == x for x in self.p.shell_allow):
-                return Verdict(False, "shell-allow", f"'{toks[0]}' is not on the allow list")
-            for t in toks[1:]:
-                if t.startswith("-") or "=" in t:
-                    continue
-                if t.startswith("/") or ".." in t or t.startswith("~") or "/" in t or "." in t:
-                    q, rel = self._resolve(t.replace("~", str(Path.home())))
-                    if q is None:
-                        return Verdict(False, "path-escape", rel)
-                    if (g := self._denied_path(rel)):
-                        return Verdict(False, "path-deny", f"{rel} matches {g}")
+            if not any(seg[: len(x.split())] == x.split() for x in self.p.shell_allow):
+                return Verdict(False, "shell-allow", f"'{seg[0]}' is not on the allow list")
+            if (v := self._shell_args(seg)):
+                return v
         return Verdict(True, "shell-ok", cmd)
+
+    @staticmethod
+    def _expands_vars(cmd: str) -> bool:
+        """True if a $NAME / ${...} / $1 sits outside single quotes (the shell would expand it)."""
+        quote, i = None, 0
+        while i < len(cmd):
+            c = cmd[i]
+            if quote == "'":
+                quote = None if c == "'" else quote
+            elif c == "\\":
+                i += 1
+            elif c == "'" and quote is None:
+                quote = "'"
+            elif c == '"':
+                quote = None if quote == '"' else '"'
+            elif c == "$" and i + 1 < len(cmd) and re.match(r"[A-Za-z_{0-9@*#?$!-]", cmd[i + 1]):
+                return True
+            i += 1
+        return False
+
+    def _shell_args(self, seg: list[str]) -> Verdict | None:
+        args, i = seg[1:], 0
+        recursive = seg[0] == "grep" and any(
+            t in ("--recursive", "--dereference-recursive") or re.fullmatch(r"-[A-Za-z]*[rR][A-Za-z]*", t) for t in args)
+        dirs = []
+        while i < len(args):
+            t = args[i]
+            if re.fullmatch(r"[<>&|()]+|\d*[<>]+&?", t):  # redirection or grouping operator
+                if t in ("(", ")") or "(" in t or ")" in t:
+                    return Verdict(False, "shell-parse", "subshells and process substitution are not allowed")
+                target = args[i + 1] if i + 1 < len(args) else ""
+                i += 2
+                if ">" in t and (target == "/dev/null" or ("&" in t and re.fullmatch(r"\d+|-", target))):
+                    continue
+                if t.startswith("<<"):  # heredoc delimiter / here-string, not a path
+                    continue
+                if (v := self._shell_path(target, write=">" in t)):
+                    return v
+                continue
+            i += 1
+            if t.startswith("-"):
+                if "=" in t and (v := self._shell_path(t.split("=", 1)[1])):  # --file=.env
+                    return v
+                continue
+            for cand in [t] + ([t.split(":", 1)[1]] if ":" in t and "://" not in t else []):  # HEAD:.env
+                if cand and (v := self._shell_path(cand)):
+                    return v
+            if recursive:
+                q, _ = self._resolve(t)
+                if q is not None and q.is_dir():
+                    dirs.append(q)
+        if recursive:
+            for d in dirs or [self.root]:
+                if (hit := self._denied_under(d)):
+                    return Verdict(False, "recursive-read", f"grep -r would read {hit}")
+        return None
+
+    def _shell_path(self, t: str, write: bool = False) -> Verdict | None:
+        """Check one shell word as a path, after brace and glob expansion as the shell would do it."""
+        for word in _braces(t):
+            word = word.replace("~", str(Path.home()), 1) if word.startswith("~") else word
+            cands = [word]
+            if self._GLOB.search(word):
+                if (g := self._glob_could_hit(word)):
+                    return Verdict(False, "path-deny", f"glob {word} can expand to a file matching {g}")
+                base = self.root if not Path(word).is_absolute() else Path("/")
+                try:
+                    cands += glob.glob(word, root_dir=base, include_hidden=True)[:1000]
+                except TypeError:  # Python < 3.11
+                    cands += glob.glob(word, root_dir=base)[:1000]
+            for c in cands:
+                q, rel = self._resolve(c)
+                if q is None:
+                    return Verdict(False, "path-escape", rel)
+                if (g := self._denied_path(rel)):
+                    return Verdict(False, "path-deny", f"{rel} matches {g}")
+                if write and not any(fnmatch.fnmatch(rel, g) for g in self.p.write_globs):
+                    return Verdict(False, "write-scope", f"redirect to {rel} not in write scope {self.p.write_globs}")
+        return None
+
+    def _glob_could_hit(self, word: str) -> str | None:
+        """Static check: could any component of this glob match a name a deny glob protects (even if absent now)?"""
+        for part in word.lower().split("/"):
+            if part in ("*", "**") or not self._GLOB.search(part):
+                continue
+            for g in self.p.deny_path_globs:
+                for comp in g.lower().split("/"):
+                    if comp in ("*", "**", ""):
+                        continue
+                    sample = comp.replace("*", "").replace("?", "x")
+                    if sample and fnmatch.fnmatchcase(sample, part):
+                        return g
+        return None
+
+    def _denied_under(self, d: Path) -> str | None:
+        for dirpath, dirnames, files in os.walk(d):
+            for name in dirnames + files:
+                rel = (Path(dirpath) / name).relative_to(self.root).as_posix()
+                if self._denied_path(rel):
+                    return rel
+        return None
 
     def _http(self, a: dict) -> Verdict:
         u = urlparse(str(a.get("url", "")))
@@ -175,3 +291,40 @@ class Guard:
                "allow": v.allow, "rule": v.rule, "reason": v.reason}
         with self.log_path.open("a") as f:
             f.write(json.dumps(rec) + "\n")
+
+
+def _braces(word: str, limit: int = 256) -> list[str]:
+    """Bash brace expansion ({a,b} lists and {a..z} / {1..9} ranges), capped at `limit` words."""
+    depth, start = 0, -1
+    for i, c in enumerate(word):
+        if c == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif c == "}" and depth:
+            depth -= 1
+            if depth == 0:
+                body, parts, d, last = word[start + 1:i], [], 0, 0
+                for j, ch in enumerate(body):
+                    d += ch == "{"; d -= ch == "}"
+                    if ch == "," and d == 0:
+                        parts.append(body[last:j]); last = j + 1
+                parts.append(body[last:])
+                if len(parts) == 1:
+                    m = re.fullmatch(r"(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])", body)
+                    if not m:
+                        continue
+                    a, b = m.groups()
+                    if a.lstrip("-").isdigit() and b.lstrip("-").isdigit():
+                        lo, hi = sorted((int(a), int(b))); parts = [str(n) for n in range(lo, min(hi, lo + limit) + 1)]
+                    elif a.isalpha() and b.isalpha():
+                        lo, hi = sorted((ord(a), ord(b))); parts = [chr(n) for n in range(lo, hi + 1)]
+                    else:
+                        continue
+                out: list[str] = []
+                for p in parts:
+                    out += _braces(word[:start] + p + word[i + 1:], limit)
+                    if len(out) >= limit:
+                        break
+                return out[:limit]
+    return [word]
