@@ -1,0 +1,9 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "*", "hooks": [
+        {"type": "command", "command": "PYTHONPATH=\"${CLAUDE_PLUGIN_ROOT}\" python3 -m preflight.claude_code", "timeout": 10}
+      ]}
+    ]
+  }
+}

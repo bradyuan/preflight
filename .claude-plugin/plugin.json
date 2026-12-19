@@ -1,0 +1,10 @@
+{
+  "name": "preflight",
+  "version": "0.3.0",
+  "description": "Deterministic checks on every Claude Code tool call before it runs: blocks reads of .env/keys/credentials, destructive shell, secrets leaving in any argument (MCP included) and internal-address fetches. Only adds blocks, never approves.",
+  "author": {"name": "Brad Yuan", "url": "https://github.com/bradyuan"},
+  "homepage": "https://github.com/bradyuan/preflight",
+  "repository": "https://github.com/bradyuan/preflight",
+  "license": "MIT",
+  "keywords": ["security", "prompt-injection", "hooks", "secrets", "agent-security"]
+}

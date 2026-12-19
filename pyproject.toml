@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "preflight-guard"
-version = "0.2.0"
+version = "0.3.0"
 description = "Deterministic checks on every AI-agent tool call, before it runs."
 readme = "README.md"
 license = { text = "MIT" }

@@ -1,0 +1,7 @@
+{
+  "name": "preflight",
+  "owner": {"name": "Brad Yuan", "url": "https://github.com/bradyuan"},
+  "plugins": [
+    {"name": "preflight", "source": "./", "description": "Deterministic pre-tool-call guard: protected paths, destructive shell, secret egress, SSRF.", "category": "security"}
+  ]
+}
