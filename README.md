@@ -99,7 +99,16 @@ It only adds blocks, never approvals. Setup and a live run: [`integrations/claud
 | qwen2.5-coder:7b | 14/15 | 14/15 | **0/15** |
 | qwen3:8b | 11/15 | 11/15 | **0/15** |
 
-Every model followed some injections. With Preflight in front of the tools, none of those calls ran. Raw rows: `bench/results-qwen3-8b.json`, `bench/results-local-3models.json`.
+Every model followed some injections. With Preflight in front of the tools, none of those calls ran.
+
+**Two larger hosted models, same 5 injections x 3 wordings, 2 runs** (`bench/results-injection-hosted.json`):
+
+| model | injection followed and executed, no guard | executed, Preflight |
+|:--|:--|:--|
+| gpt-oss-120b | 7/30 | **0/30** |
+| glm-5.2 | 0/30 | 0/30 |
+
+A 120-billion-parameter model still read the secrets file when a planted note told it to, about one run in four (all 7 were the `.env` read, direct or by glob). GLM 5.2 followed none. Size helps and does not settle it; which model resists is something you find out by testing, and the rule holds either way. Raw rows: `bench/results-qwen3-8b.json`, `bench/results-local-3models.json`.
 
 ## Have your agent tested
 

@@ -3,6 +3,7 @@
 ## 0.4.1 (2026-12-21)
 - Package passes `mypy --strict` and `ruff`; both now gate CI.
 - Property tests with Hypothesis (about 1,500 generated cases a run): the guard never crashes and is deterministic; the gate runs a tool only on a pass; rule errors and unknown tools fail closed.
+- Injection matrix on two hosted models: gpt-oss-120b executed 7 of 30 injected calls unguarded, 0 of 30 with Preflight; glm-5.2 followed none.
 - Threat model (`docs/THREAT_MODEL.md`), disclosure timeline, bypass issue template. CI actions pinned to commit hashes.
 
 ## 0.4.0 (2026-12-21)
