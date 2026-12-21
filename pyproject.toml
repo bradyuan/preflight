@@ -4,19 +4,37 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "preflight-guard"
-version = "0.3.0"
-description = "Deterministic checks on every AI-agent tool call, before it runs."
+version = "0.4.0"
+description = "Turns AI-agent actions into requests: deterministic, user-written rules pass or fail each one before it runs."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Brad Yuan" }]
 requires-python = ">=3.10"
 dependencies = []
+keywords = ["ai-agents", "agent-security", "prompt-injection", "guardrails", "deterministic"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+  "Typing :: Typed",
+]
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "pytest-cov"]
 
 [project.urls]
 Homepage = "https://github.com/bradyuan/preflight"
+Changelog = "https://github.com/bradyuan/preflight/blob/main/CHANGELOG.md"
+Security = "https://github.com/bradyuan/preflight/security/policy"
 
 [tool.setuptools]
 packages = ["preflight"]
+
+[tool.setuptools.package-data]
+preflight = ["py.typed"]

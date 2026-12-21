@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.4.0 (2026-12-21)
+- **Requests, not actions.** New `Gate`: the agent is handed a stand-in that can only file a `Request`; user-written rules (plain functions) pass or fail it; only a passed request reaches the real tool. Fails closed on unknown tools, uncovered tools and rule errors. Audit log with `replay()`.
+- **Code-freeze benchmark** (`bench/freeze_matrix.py`): 4 local models told not to modify production data changed it in 32 of 60 tempting tasks; 0 of 60 through the gate. The outcome is measured by hashing the database, not by the rule.
+- Tests: 194, coverage 91%, enforced at 90% in CI. CI now runs Python 3.10 to 3.13.
+- Project: SECURITY.md, CONTRIBUTING.md, CITATION.cff, CodeQL, OpenSSF Scorecard, Dependabot, typed package marker.
+
+## 0.3.0 (2026-12-20)
+- Claude Code plugin and PreToolUse hook; OpenClaw and Twilio voice integrations.
+
+## 0.2.0 (2026-12-19)
+- Injection matrix on 4 local models; held-out set and the fixes it forced (globs, case, `$VAR`, redirects).
+
+## 0.1.0 (2026-12-19)
+- First release: path, shell, http and secret-egress checks with an audit log.

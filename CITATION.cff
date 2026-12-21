@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use Preflight or its benchmarks, please cite it."
+title: "Preflight: deterministic checks on AI-agent requests before they run"
+type: software
+authors:
+  - family-names: Yuan
+    given-names: Brad
+    affiliation: Georgia Institute of Technology
+version: 0.4.0
+date-released: 2026-12-21
+license: MIT
+repository-code: "https://github.com/bradyuan/preflight"
+keywords: [ai-agents, agent-security, prompt-injection, guardrails, deterministic]
