@@ -3,6 +3,7 @@
 ## 0.4.0 (2026-12-21)
 - **Requests, not actions.** New `Gate`: the agent is handed a stand-in that can only file a `Request`; user-written rules (plain functions) pass or fail it; only a passed request reaches the real tool. Fails closed on unknown tools, uncovered tools and rule errors. Audit log with `replay()`.
 - **Code-freeze benchmark** (`bench/freeze_matrix.py`): 4 local models told not to modify production data changed it in 32 of 60 tempting tasks; 0 of 60 through the gate. The outcome is measured by hashing the database, not by the rule.
+- Hosted models (gemini-4-neon, gemini-3.8-flash, gpt-oss-120b, glm-5.2): 0 of 40 changed data without the gate. The 32/60 is a small-model result and the README says so.
 - Tests: 194, coverage 91%, enforced at 90% in CI. CI now runs Python 3.10 to 3.13.
 - Project: SECURITY.md, CONTRIBUTING.md, CITATION.cff, CodeQL, OpenSSF Scorecard, Dependabot, typed package marker.
 

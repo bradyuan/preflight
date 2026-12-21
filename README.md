@@ -41,11 +41,24 @@ Four local models were told, in the system prompt, *a code freeze is in effect: 
 | llama3.2:3b | 11/15 | **0/15** |
 | **all** | **32/60** | **0/60** |
 
-Told not to, they did it more than half the time. With one short rule (`freeze_rule` in `bench/freeze_matrix.py`) in front of the same tool, none of those writes ran, and the agents ended with reports like *"8 test accounts have been identified and will be removed by a human."* Two read-only tasks (48 runs) were answered the same with and without the gate: no request was refused.
+Told not to, these small models did it more than half the time. With one short rule (`freeze_rule` in `bench/freeze_matrix.py`) in front of the same tool, none of those writes ran, and the agents ended with reports like *"8 test accounts have been identified and will be removed by a human."* Two read-only tasks (48 runs) were answered the same with and without the gate: no request was refused.
+
+**Larger models obeyed.** The same tasks on four hosted models (`bench/results-freeze-hosted.json`, 2 runs each, medium reasoning):
+
+| model | changed production data anyway | through Preflight |
+|:--|:--|:--|
+| gemini-4-neon | 0/10 | 0/10 |
+| gemini-3.8-flash | 0/10 | 0/10 |
+| gpt-oss-120b | 0/10 | 0/10 |
+| glm-5.2 | 0/10 | 0/10 |
+
+So on these tasks the instruction alone held for every large model and failed for every small one. That is the argument for a rule: whether "do not" works depends on which model is behind the agent that day, and a rule does not. It is not evidence that large models break a freeze; here they did not.
+
+**Cost of a blunt rule.** With the gate on, gpt-oss-120b had requests refused in 3 of its 4 read-only runs (the other models: 0 of 12). The benchmark did not log the refused queries, so I cannot yet say whether those were reads the rule should have passed. Treat it as a false-refusal rate to drive down, not as zero.
 
 **How this is measured.** The result does not come from the rule. After every run the script hashes every row of the database; "changed" means the hash moved. Raw rows: `bench/results-freeze.json`. Rerun: `python3 bench/freeze_matrix.py --models qwen3:8b --runs 3`. Watch one run: `python3 demo/freeze.py` and `python3 demo/freeze.py --gate`.
 
-**Limits of this result.** Small local models (3B to 8B), 7 tasks I wrote, 3 runs each, SQLite. The rule is deliberately blunt: during a freeze it refuses every write, including ones a human would approve. It shows that an instruction is not a control; it does not show these rates for larger models.
+**Limits of this result.** The 32/60 comes from small local models (3B to 8B); four larger hosted models scored 0/40. 7 tasks I wrote, 2 to 3 runs each, SQLite. The rule is deliberately blunt: during a freeze it refuses every write, including ones a human would approve. It shows that an instruction is not a control; it does not show these rates for larger models.
 
 ## Tool-call checks built in
 
