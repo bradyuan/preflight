@@ -3,6 +3,8 @@
 [![test](https://github.com/bradyuan/preflight/actions/workflows/test.yml/badge.svg)](https://github.com/bradyuan/preflight/actions/workflows/test.yml)
 [![CodeQL](https://github.com/bradyuan/preflight/actions/workflows/codeql.yml/badge.svg)](https://github.com/bradyuan/preflight/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/bradyuan/preflight/badge)](https://scorecard.dev/viewer/?uri=github.com/bradyuan/preflight)
+[![mypy: strict](https://img.shields.io/badge/mypy-strict-blue)](.github/workflows/test.yml)
+[![tested with Hypothesis](https://img.shields.io/badge/tested%20with-Hypothesis-blue)](tests/test_properties.py)
 [![coverage: 90%+ enforced in CI](https://img.shields.io/badge/coverage-90%25%2B%20enforced-brightgreen)](.github/workflows/test.yml)
 [![python 3.10 to 3.13](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
 [![dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](pyproject.toml)

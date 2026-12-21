@@ -1,0 +1,13 @@
+name: Bypass report (not a vulnerability you want private)
+description: A call that should have failed and passed. For private reports use the Security tab.
+labels: [bypass]
+body:
+  - type: textarea
+    attributes: {label: The policy or rule, description: JSON policy or the rule function}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: The exact call or request, description: "tool name and arguments, as JSON"}
+    validations: {required: true}
+  - type: input
+    attributes: {label: What ran that should not have}
+    validations: {required: true}

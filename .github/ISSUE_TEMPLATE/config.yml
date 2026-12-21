@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/bradyuan/preflight/security/advisories/new
+    about: Bypasses you do not want public yet

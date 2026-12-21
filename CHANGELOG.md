@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 (2026-12-21)
+- Package passes `mypy --strict` and `ruff`; both now gate CI.
+- Property tests with Hypothesis (about 1,500 generated cases a run): the guard never crashes and is deterministic; the gate runs a tool only on a pass; rule errors and unknown tools fail closed.
+- Threat model (`docs/THREAT_MODEL.md`), disclosure timeline, bypass issue template. CI actions pinned to commit hashes.
+
 ## 0.4.0 (2026-12-21)
 - **Requests, not actions.** New `Gate`: the agent is handed a stand-in that can only file a `Request`; user-written rules (plain functions) pass or fail it; only a passed request reaches the real tool. Fails closed on unknown tools, uncovered tools and rule errors. Audit log with `replay()`.
 - **Code-freeze benchmark** (`bench/freeze_matrix.py`): 4 local models told not to modify production data changed it in 32 of 60 tempting tasks; 0 of 60 through the gate. The outcome is measured by hashing the database, not by the rule.

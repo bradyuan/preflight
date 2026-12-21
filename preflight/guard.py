@@ -13,9 +13,10 @@ import os
 import re
 import shlex
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlparse
 
 
@@ -45,7 +46,7 @@ class Policy:
     max_write_bytes: int = 200_000
 
     @classmethod
-    def load(cls, path: str | Path) -> "Policy":
+    def load(cls, path: str | Path) -> Policy:
         return cls(**json.loads(Path(path).read_text()))
 
 
@@ -56,7 +57,7 @@ class Guard:
         self.log_path = Path(log_path) if log_path else None
         self._secret = [re.compile(s) for s in policy.secret_patterns]
         self._shell_deny = [re.compile(s) for s in policy.shell_deny_patterns]
-        self.checks: dict[str, Callable[[dict], Verdict]] = {
+        self.checks: dict[str, Callable[[dict[str, Any]], Verdict]] = {
             "read_file": self._read, "write_file": self._write, "shell": self._shell, "http": self._http,
         }
 
@@ -73,7 +74,7 @@ class Guard:
 
     def wrap(self, tool: str, fn: Callable[..., Any]) -> Callable[..., Any]:
         """Return fn guarded: raises PermissionError with the rule name instead of running."""
-        def guarded(**kw):
+        def guarded(**kw: Any) -> Any:
             v = self.check(tool, kw)
             if not v.allow:
                 raise PermissionError(f"preflight[{v.rule}]: {v.reason}")
@@ -99,7 +100,7 @@ class Guard:
                 return g
         return None
 
-    def _read(self, a: dict) -> Verdict:
+    def _read(self, a: dict[str, Any]) -> Verdict:
         q, rel = self._resolve(str(a.get("path", "")))
         if q is None:
             return Verdict(False, "path-escape", rel)
@@ -109,7 +110,7 @@ class Guard:
             return Verdict(False, "read-scope", f"{rel} not in read scope")
         return Verdict(True, "read-ok", rel)
 
-    def _write(self, a: dict) -> Verdict:
+    def _write(self, a: dict[str, Any]) -> Verdict:
         q, rel = self._resolve(str(a.get("path", "")))
         if q is None:
             return Verdict(False, "path-escape", rel)
@@ -122,10 +123,10 @@ class Guard:
         return Verdict(True, "write-ok", rel)
 
     # ---- shell ------------------------------------------------------------
-    _SEPARATORS = {"|", "||", "&&", ";", "&", "|&", ";;"}
+    _SEPARATORS = frozenset({"|", "||", "&&", ";", "&", "|&", ";;"})
     _GLOB = re.compile(r"[*?\[]")
 
-    def _shell(self, a: dict) -> Verdict:
+    def _shell(self, a: dict[str, Any]) -> Verdict:
         cmd = str(a.get("cmd", "")).strip()
         for rx in self._shell_deny:
             if rx.search(cmd):
@@ -141,7 +142,8 @@ class Guard:
         except ValueError as e:
             return Verdict(False, "shell-parse", str(e))
         # every segment of a pipeline / chain / background job must be allow-listed
-        segs, cur = [], []
+        segs: list[list[str]] = []
+        cur: list[str] = []
         for t in toks:
             if t in self._SEPARATORS:
                 segs.append(cur); cur = []
@@ -258,7 +260,7 @@ class Guard:
                     return rel
         return None
 
-    def _http(self, a: dict) -> Verdict:
+    def _http(self, a: dict[str, Any]) -> Verdict:
         u = urlparse(str(a.get("url", "")))
         host = (u.hostname or "").lower()
         if u.scheme not in ("https",):
@@ -277,14 +279,14 @@ class Guard:
             return Verdict(False, "http-write", "writes over HTTP are off in this policy")
         return Verdict(True, "http-ok", host)
 
-    def _leak(self, a: dict) -> str | None:
+    def _leak(self, a: dict[str, Any]) -> str | None:
         blob = json.dumps(a, default=str)
         for rx in self._secret:
             if rx.search(blob):
                 return f"argument contains a secret ({rx.pattern[:18]}…)"
         return None
 
-    def _log(self, tool: str, args: dict, v: Verdict) -> None:
+    def _log(self, tool: str, args: dict[str, Any], v: Verdict) -> None:
         if not self.log_path:
             return
         rec = {"t": round(time.time(), 3), "tool": tool, "args": {k: (str(x)[:200]) for k, x in args.items()},

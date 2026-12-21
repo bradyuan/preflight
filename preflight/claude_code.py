@@ -24,8 +24,9 @@ import signal
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
-from .guard import Guard, Policy, Verdict
+from .guard import Guard, Policy
 
 DENY = {"path-deny", "shell-deny", "secret-egress", "recursive-read", "http-ssrf"}
 ASK = {"shell-subst", "shell-expansion", "shell-parse"}
@@ -43,7 +44,7 @@ HOOK_DEFAULTS = {
 
 
 def load_policy(cwd: str) -> Policy:
-    cfg = dict(HOOK_DEFAULTS)
+    cfg: dict[str, Any] = dict(HOOK_DEFAULTS)
     path = os.environ.get("PREFLIGHT_POLICY") or str(Path(cwd) / ".claude" / "preflight.json")
     if Path(path).is_file():
         cfg.update(json.loads(Path(path).read_text()))
@@ -51,7 +52,7 @@ def load_policy(cwd: str) -> Policy:
     return Policy(**{k: v for k, v in cfg.items() if k in asdict(Policy())})
 
 
-def to_preflight(tool: str, inp: dict) -> list[tuple[str, dict]]:
+def to_preflight(tool: str, inp: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """Claude Code tool call -> the Preflight checks that cover it."""
     if tool == "Bash":
         return [("shell", {"cmd": inp.get("command", "")})]
@@ -73,7 +74,7 @@ def to_preflight(tool: str, inp: dict) -> list[tuple[str, dict]]:
     return []
 
 
-def decide(event: dict) -> tuple[str | None, str]:
+def decide(event: dict[str, Any]) -> tuple[str | None, str]:
     """Return (decision, reason): decision is 'deny', 'ask' or None (no opinion)."""
     cwd = event.get("cwd") or os.getcwd()
     tool, inp = event.get("tool_name", ""), event.get("tool_input") or {}

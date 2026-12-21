@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "preflight-guard"
-version = "0.4.0"
+version = "0.4.1"
 description = "Turns AI-agent actions into requests: deterministic, user-written rules pass or fail each one before it runs."
 readme = "README.md"
 license = { text = "MIT" }
@@ -26,7 +26,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-cov"]
+test = ["pytest", "pytest-cov", "hypothesis"]
 
 [project.urls]
 Homepage = "https://github.com/bradyuan/preflight"
@@ -38,3 +38,10 @@ packages = ["preflight"]
 
 [tool.setuptools.package-data]
 preflight = ["py.typed"]
+
+[tool.ruff]
+line-length = 200
+
+[tool.mypy]
+strict = true
+files = ["preflight"]

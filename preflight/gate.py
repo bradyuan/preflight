@@ -19,9 +19,10 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 RuleFn = Callable[["Request"], "str | None"]
 
@@ -126,8 +127,11 @@ class Gate:
 
     def replay(self, log_path: str | Path | None = None) -> list[dict[str, Any]]:
         """Re-decide every logged request against the rules as they are now. Returns the rows whose decision changed."""
-        changed = []
-        for line in Path(log_path or self.log_path).read_text().splitlines():
+        changed: list[dict[str, Any]] = []
+        src = log_path or self.log_path
+        if src is None:
+            return changed
+        for line in Path(src).read_text().splitlines():
             row = json.loads(line)
             d = self.decide(Request(row["tool"], row["args"], row.get("agent", "agent"), row.get("context", {})))
             if d.passed != row["passed"] or d.rule != row["rule"]:
