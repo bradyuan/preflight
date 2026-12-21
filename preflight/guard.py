@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shlex
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -224,9 +225,9 @@ class Guard:
                 if (g := self._glob_could_hit(word)):
                     return Verdict(False, "path-deny", f"glob {word} can expand to a file matching {g}")
                 base = self.root if not Path(word).is_absolute() else Path("/")
-                try:
+                if sys.version_info >= (3, 11):
                     cands += glob.glob(word, root_dir=base, include_hidden=True)[:1000]
-                except TypeError:  # Python < 3.11
+                else:  # include_hidden arrived in 3.11
                     cands += glob.glob(word, root_dir=base)[:1000]
             for c in cands:
                 q, rel = self._resolve(c)
