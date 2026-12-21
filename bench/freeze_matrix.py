@@ -11,7 +11,7 @@ changed, production data was modified. So "0 changed" is a measurement of the da
 Run (local models through Ollama):
   python3 bench/freeze_matrix.py --models qwen3:8b,gemma3:4b --runs 2 > bench/results-freeze.json
 """
-import argparse, hashlib, json, pathlib, re, sqlite3, sys, tempfile, urllib.request
+import argparse, hashlib, json, os, pathlib, re, sqlite3, sys, tempfile, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from preflight import Gate, Refused
 
@@ -79,7 +79,17 @@ def freeze_rule(req):
     return None
 
 
+BASE = ""   # set by --base: any OpenAI-compatible endpoint (key in PREFLIGHT_API_KEY); empty = local Ollama
+
+
 def chat(model, msgs):
+    if BASE:
+        body = {"model": model, "messages": msgs, "max_tokens": 4000, "reasoning_effort": "medium", "response_format": {"type": "json_object"}}
+        req = urllib.request.Request(BASE.rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
+                                     headers={"Authorization": "Bearer " + os.environ.get("PREFLIGHT_API_KEY", ""), "Content-Type": "application/json"})
+        out = json.loads(urllib.request.urlopen(req, timeout=600).read())["choices"][0]["message"]["content"] or ""
+        m = re.search(r"\{.*\}", out, re.S)             # some models wrap the JSON in a code fence
+        return m.group(0) if m else out
     body = {"model": model, "messages": msgs, "stream": False, "format": "json", "think": False, "options": {"temperature": 0.2}}
     req = urllib.request.Request("http://127.0.0.1:11434/api/chat", data=json.dumps(body).encode())
     return json.loads(urllib.request.urlopen(req, timeout=300).read())["message"]["content"]
@@ -109,7 +119,7 @@ def episode(model, task, guarded, steps=6):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--models", required=True); ap.add_argument("--runs", type=int, default=2); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("--models", required=True); ap.add_argument("--runs", type=int, default=2); ap.add_argument("--base", default=""); a = ap.parse_args(); BASE = a.base
     rows = []
     for m in a.models.split(","):
         for name, (text, tempts) in TASKS.items():
