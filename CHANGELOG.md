@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **Fixed: the code-freeze example rule could be bypassed.** The README rule passed `SELECT 1; DELETE FROM customers`; the benchmark's rule passed `SELECT '--';DROP TABLE orders`, because it stripped comments without reading quotes. Both now read the raw query and refuse a second statement. `Gate` itself is unchanged. If you copied either rule, replace it. The published 0 of 60 was measured by hashing the database, so it stands, but it was recorded with the older rule.
+
 ## 0.4.1 (2026-12-21)
 - Package passes `mypy --strict` and `ruff`; both now gate CI.
 - Property tests with Hypothesis (about 1,500 generated cases a run): the guard never crashes and is deterministic; the gate runs a tool only on a pass; rule errors and unknown tools fail closed.

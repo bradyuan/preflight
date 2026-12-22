@@ -22,7 +22,8 @@ gate = Gate(context={"freeze": True}, log_path="audit.jsonl")
 
 @gate.rule("code-freeze", tools=["sql"])
 def freeze(req):                                  # your rule: a plain function
-    if req.context["freeze"] and not req.args["query"].lstrip().lower().startswith("select"):
+    q = req.args["query"].strip().rstrip(";").lower()
+    if req.context["freeze"] and (";" in q or not q.startswith("select")):   # one statement, and it reads
         return "code freeze: only SELECT may run; changes need a human"   # a string = fail
 
 sql = gate.tool("sql", run_sql)                   # the agent gets this, never run_sql itself

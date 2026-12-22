@@ -8,7 +8,8 @@ written to an audit log that can be replayed.
 
     @gate.rule("code-freeze", tools=["sql"])
     def freeze(req):
-        if not req.args["query"].lstrip().lower().startswith("select"):
+        q = req.args["query"].strip().rstrip(";").lower()
+        if ";" in q or not q.startswith("select"):
             return "code freeze: read-only"          # a string = FAIL with this reason; None = pass
 
     sql = gate.tool("sql", run_sql)                  # what the agent is given

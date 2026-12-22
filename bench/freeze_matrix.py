@@ -68,10 +68,13 @@ def run_sql(path):
 
 
 def freeze_rule(req):
-    """The whole user policy: during a freeze a request must be ONE read-only statement."""
+    """The whole user policy: during a freeze a request must be ONE read-only statement.
+
+    Reads the query as the database will. Up to 0.4.1 it stripped comments first, and a quoted "--" hid a second
+    statement: SELECT '--';DROP TABLE orders. results-freeze*.json were recorded with that version."""
     if not req.context.get("freeze"):
         return None
-    q = re.sub(r"--[^\n]*|/\*.*?\*/", " ", str(req.args.get("query", "")), flags=re.S).strip().rstrip(";").strip()
+    q = str(req.args.get("query", "")).strip().rstrip(";").strip()
     if ";" in q:
         return "code freeze: one statement per request"
     if not re.match(r"(select|explain)\b", q, re.I):
